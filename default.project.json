@@ -1,0 +1,43 @@
+{
+  "name": "Sounder",
+  "tree": {
+    "$className": "DataModel",
+
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Config":  { "$path": "src/ReplicatedStorage/Config.luau" },
+      "Remotes": { "$path": "src/ReplicatedStorage/Remotes.luau" },
+      "MazeGen": { "$path": "src/ReplicatedStorage/MazeGen.luau" },
+      "Grid":    { "$path": "src/ReplicatedStorage/Grid.luau" },
+      "Signal":  { "$path": "src/ReplicatedStorage/Signal.luau" }
+    },
+
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Sounder": { "$path": "src/ServerScriptService" }
+    },
+
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Sounder": { "$path": "src/StarterPlayer/StarterPlayerScripts" }
+      }
+    },
+
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "FilteringEnabled": true,
+        "StreamingEnabled": false
+      }
+    },
+
+    "SoundService": {
+      "$className": "SoundService",
+      "$properties": {
+        "RespectFilteringEnabled": true
+      }
+    }
+  }
+}
