@@ -52,6 +52,14 @@ return table.freeze({
 	WALL_HEIGHT            = 14,
 	WALL_THICKNESS         = 2,
 	BRAID_RATIO            = 0.12,  -- fraction of dead ends reopened into loops
+	-- ADDED: the second layout style ("Loops"). MazeService picks a style per
+	-- round via MazeGen.styleForSeed(seed), so the pick rides on the seed that
+	-- RoundChanged already broadcasts -- clients derive the identical style
+	-- from the identical seed and no remote payload had to change.
+	LOOP_STYLE_CHANCE      = 0.5,   -- share of rounds generated in the Loops style
+	LOOP_BRAID_RATIO       = 0.85,  -- dead ends reopened in Loops (vs BRAID_RATIO)
+	LOOP_ROOM_SIZE         = 2,     -- cells per side of a carved open room
+	LOOP_ROOM_ATTEMPTS     = 14,    -- 2x2 rooms carved into a Loops maze
 
 	-- round
 	ROUND_TIME             = 300,

@@ -3,17 +3,26 @@
 -- Deterministic: one seed produces an identical grid on the server and on
 -- every client. Contains NO Instances -- topology only.
 --
--- Section 3.5 of SOUNDER-SPEC.md, with two deltas, both noted in the handover:
+-- Section 3.5 of SOUNDER-SPEC.md, with three deltas:
 --   1. `Cell` is typed with a string indexer instead of named fields, because
 --      --!strict rejects grid[y][x][d.name] against a sealed field list and
 --      both rules cannot hold literally. Field access still reads .N/.E/.S/.W.
 --   2. `hasWallBetween` is added for the milestone 5 audio occlusion count.
--- The algorithm itself is unchanged.
+--   3. A second layout style, "Loops": the same backtracker spanning tree,
+--      then a heavy braid plus carved open rooms, instead of the light braid.
+--      The style is derived from the seed (styleForSeed), so the existing
+--      three-argument generate(seed, cols, rows) calls on the server and on
+--      clients (HudController, AudioController) stay in sync with no change
+--      to the RoundChanged payload. An explicit style may be passed as the
+--      optional fourth argument, mainly for Studio command-bar checks; a
+--      caller that does decides to match what its clients derive.
+-- The Classic algorithm itself is unchanged.
 
 local Config = require(script.Parent.Config)
 
 export type Cell = { [string]: boolean }   -- N, E, S, W, seen
 export type Grid = { { Cell } }            -- grid[y][x]
+export type Style = "Classic" | "Loops"
 
 type Dir = { name: string, dx: number, dy: number, opp: string }
 
@@ -27,6 +36,22 @@ local DIRS: { Dir } = {
 }
 
 MazeGen.DIRS = DIRS
+
+local STYLES: { Style } = { "Classic", "Loops" }
+
+MazeGen.STYLES = STYLES
+
+-- The style MazeService picks for a round. Derived from the seed alone, on a
+-- separate Random stream, so (a) the server and every client derive the same
+-- style from the seed RoundChanged already carries, and (b) the main rng in
+-- generate() is untouched, so a Classic seed produces the same grid it always
+-- did.
+function MazeGen.styleForSeed(seed: number): Style
+	if Random.new(seed):NextNumber() < Config.LOOP_STYLE_CHANCE then
+		return "Loops"
+	end
+	return "Classic"
+end
 
 local function inBounds(grid: Grid, x: number, y: number): boolean
 	return grid[y] ~= nil and grid[y][x] ~= nil
@@ -79,6 +104,37 @@ function MazeGen.braid(grid: Grid, rng: Random, ratio: number)
 	end
 end
 
+-- Carve open rooms into the grid by removing every internal wall of a
+-- LOOP_ROOM_SIZE square block. Only ever removes walls, so a grid the
+-- backtracker made fully connected stays fully connected; the rooms are
+-- where a player (and the hunter) can actually manoeuvre instead of queueing
+-- in a one-cell corridor.
+function MazeGen.carveRooms(grid: Grid, rng: Random, attempts: number)
+	local rows = #grid
+	if rows == 0 then return end
+	local cols = #grid[1]
+	local size = Config.LOOP_ROOM_SIZE
+	if cols < size or rows < size then return end
+
+	for _ = 1, attempts do
+		local x0 = rng:NextInteger(1, cols - size + 1)
+		local y0 = rng:NextInteger(1, rows - size + 1)
+		for dy = 0, size - 1 do
+			for dx = 0, size - 1 do
+				local x, y = x0 + dx, y0 + dy
+				if dx < size - 1 then
+					grid[y][x].E = false
+					grid[y][x + 1].W = false
+				end
+				if dy < size - 1 then
+					grid[y][x].S = false
+					grid[y + 1][x].N = false
+				end
+			end
+		end
+	end
+end
+
 -- Breadth-first search. Returns the cell furthest from `start` -- that's the exit.
 function MazeGen.farthestFrom(grid: Grid, start: Vector2): (Vector2, number)
 	local dist: { [number]: number } = { [key(start.X, start.Y)] = 0 }
@@ -105,7 +161,7 @@ function MazeGen.farthestFrom(grid: Grid, start: Vector2): (Vector2, number)
 	return best, bestD
 end
 
-function MazeGen.generate(seed: number, cols: number, rows: number): (Grid, Vector2)
+function MazeGen.generate(seed: number, cols: number, rows: number, style: Style?): (Grid, Vector2)
 	local rng = Random.new(seed)
 	local grid = newGrid(cols, rows)
 	local stack: { Vector2 } = { Vector2.new(1, 1) }
@@ -133,7 +189,12 @@ function MazeGen.generate(seed: number, cols: number, rows: number): (Grid, Vect
 		end
 	end
 
-	MazeGen.braid(grid, rng, Config.BRAID_RATIO)
+	if (style or MazeGen.styleForSeed(seed)) == "Loops" then
+		MazeGen.braid(grid, rng, Config.LOOP_BRAID_RATIO)
+		MazeGen.carveRooms(grid, rng, Config.LOOP_ROOM_ATTEMPTS)
+	else
+		MazeGen.braid(grid, rng, Config.BRAID_RATIO)
+	end
 	local exit = MazeGen.farthestFrom(grid, Vector2.new(1, 1))
 	return grid, exit
 end

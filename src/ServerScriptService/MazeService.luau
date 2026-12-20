@@ -25,6 +25,7 @@ local MAZE_FOLDER = "Maze"
 
 export type Build = {
 	seed: number,
+	style: MazeGen.Style,
 	grid: MazeGen.Grid,
 	spawnCell: Vector2,
 	exitCell: Vector2,
@@ -113,7 +114,12 @@ end
 function MazeService.build(seed: number): Build
 	MazeService.clear()
 
-	local grid, exitCell = MazeGen.generate(seed, Config.COLS, Config.ROWS)
+	-- The style is picked here, per round, but derived from the seed so that
+	-- clients re-deriving the grid from RoundChanged's seed (HUD map, audio
+	-- occlusion) land on the same style with no extra payload. See
+	-- MazeGen.styleForSeed.
+	local style = MazeGen.styleForSeed(seed)
+	local grid, exitCell = MazeGen.generate(seed, Config.COLS, Config.ROWS, style)
 	local _, exitDistance = MazeGen.farthestFrom(grid, Config.SPAWN_CELL)
 
 	local root = Instance.new("Folder")
@@ -134,6 +140,14 @@ function MazeService.build(seed: number): Build
 	seedValue.Name = "Seed"
 	seedValue.Value = seed
 	seedValue.Parent = root
+
+	-- Which style was picked for this seed, next to the seed itself, so it can
+	-- be inspected in Studio the same way. Informational only: clients derive
+	-- the style from the seed (see styleForSeed), they do not read this.
+	local styleValue = Instance.new("StringValue")
+	styleValue.Name = "Style"
+	styleValue.Value = style
+	styleValue.Parent = root
 
 	local half = Config.CELL * 0.5
 	local thickness = Config.WALL_THICKNESS
@@ -248,6 +262,7 @@ function MazeService.build(seed: number): Build
 
 	current = {
 		seed = seed,
+		style = style,
 		grid = grid,
 		spawnCell = Config.SPAWN_CELL,
 		exitCell = exitCell,
