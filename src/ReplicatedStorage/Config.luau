@@ -135,6 +135,20 @@ return table.freeze({
 	PING_ROLLOFF_MIN       = 10,
 	PING_ROLLOFF_MAX       = 180,
 
+	-- The ping is a voice, not a beep: a transient, a low body under it, and
+	-- a delayed reflection. Each layer is a multiplier on PING_VOLUME /
+	-- PING_PITCH, so the whole voice still tunes from the two above.
+	PING_BODY_VOLUME_MULT  = 0.65,
+	PING_BODY_PITCH_MULT   = 0.5,
+	PING_ECHO_VOLUME_MULT  = 0.3,
+	PING_ECHO_PITCH_MULT   = 1.0,
+	PING_ECHO_DELAY        = 0.18,  -- seconds; out and back
+	-- A ping originates at its caster's root, so "closer than this" means it
+	-- is yours. Yours starts at your ears; it should not blast them.
+	PING_SELF_RADIUS       = 6,     -- studs
+	PING_SELF_VOLUME_MULT  = 0.5,
+	PING_SELF_PITCH_MULT   = 1.25,
+
 	SOUND_BREATH           = "rbxasset://sounds/uuhhh.mp3",
 	BREATH_VOLUME          = 0.65,
 	BREATH_PITCH_IDLE      = 0.32,
@@ -149,11 +163,25 @@ return table.freeze({
 	HEARTBEAT_PITCH        = 0.45,
 	HEARTBEAT_FAST         = 0.34,  -- seconds between beats at 0 studs
 	HEARTBEAT_SLOW         = 1.15,  -- seconds between beats at HEARTBEAT_RADIUS
+	-- The second, quieter thump turns the beat into a lub-dub.
+	HEARTBEAT_DUB_VOLUME   = 0.3,
+	HEARTBEAT_DUB_PITCH    = 0.7,
+	HEARTBEAT_DUB_DELAY    = 0.12,  -- seconds after the first thump
 
 	SOUND_ESCAPE           = "rbxasset://sounds/electronicpingshort.wav",
 	ESCAPE_PITCH           = 1.7,
 	SOUND_CAUGHT           = "rbxasset://sounds/uuhhh.mp3",
 	CAUGHT_PITCH           = 0.7,
+
+	-- Hunter state cues. HunterStateChanged fires only on a transition, so
+	-- these are one-shots layered over the continuous breathing.
+	HUNTER_ALERT_VOLUME       = 0.35,  -- Investigate / Search: a low pulse
+	HUNTER_ALERT_PITCH        = 0.3,
+	HUNTER_ALERT_SEARCH_PITCH = 0.42,  -- Search is nearer than Investigate
+	HUNTER_STING_VOLUME       = 0.85,  -- Chase: a sub drop ...
+	HUNTER_STING_PITCH        = 0.45,
+	HUNTER_STING_SHARP_VOLUME = 0.5,   -- ... with a sharp edge on top
+	HUNTER_STING_SHARP_PITCH  = 1.5,
 
 	-- Walls have CanQuery = false, so occlusion cannot be a raycast. It is
 	-- counted off the grid the client already derived from the seed.
