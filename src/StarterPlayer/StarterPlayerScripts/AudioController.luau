@@ -30,7 +30,7 @@ local Audio = {}
 local grid: MazeGen.Grid? = nil
 local seed = 0
 local heartbeat: Sound? = nil
-local sting: Sound? = nil
+local heartbeatDub: Sound? = nil
 
 --------------------------------------------------------------------------
 -- helpers
@@ -43,6 +43,47 @@ local function localSound(name: string, id: string, volume: number, pitch: numbe
 	sound.Volume = volume
 	sound.PlaybackSpeed = pitch
 	sound.Parent = SoundService
+	return sound
+end
+
+-- A 2D one-shot. Cleans itself up when it ends.
+local function oneShot(name: string, id: string, volume: number, pitch: number)
+	local sound = localSound(name, id, volume, pitch)
+	sound:Play()
+	sound.Ended:Once(function()
+		sound:Destroy()
+	end)
+end
+
+-- A one-shot 3D voice needs a part to live on. This one is invisible and
+-- non-interactive: it exists only so its sounds have a position to pan from.
+local function anchorAt(origin: Vector3): Part
+	local anchor = Instance.new("Part")
+	anchor.Name = "AudioAnchor"
+	anchor.Anchored = true
+	anchor.CanCollide = false
+	anchor.CanQuery = false
+	anchor.CanTouch = false
+	anchor.Transparency = 1
+	anchor.Size = Vector3.one
+	anchor.Position = origin
+	anchor.Parent = Workspace
+	return anchor
+end
+
+-- One layer of the ping voice. Layers share an anchor, so the whole voice is
+-- one part and one cleanup.
+local function pingLayer(anchor: BasePart, name: string, volume: number, pitch: number): Sound
+	local sound = Instance.new("Sound")
+	sound.Name = name
+	sound.SoundId = Config.SOUND_PING
+	sound.Volume = volume
+	sound.PlaybackSpeed = pitch
+	sound.RollOffMode = Enum.RollOffMode.InverseTapered
+	sound.RollOffMinDistance = Config.PING_ROLLOFF_MIN
+	sound.RollOffMaxDistance = Config.PING_ROLLOFF_MAX
+	sound.Parent = anchor
+	sound:Play()
 	return sound
 end
 
@@ -77,33 +118,40 @@ end
 -- pings
 --------------------------------------------------------------------------
 
--- A one-shot 3D sound at the ping origin. "noise" pings are silent to
--- everyone -- they exist for the hunter, not for the room.
+-- A ping is a voice, not a beep: a bright transient, a low body under it, and
+-- a quieter reflection a beat later. All three layers are the same engine-local
+-- placeholder at different pitches, so no new asset ids are involved.
+-- "noise" pings are silent to everyone -- they exist for the hunter, not the
+-- room.
 function Audio.playPing(origin: Vector3, kind: string)
 	if kind ~= "echo" then
 		return
 	end
 
-	local anchor = Instance.new("Part")
-	anchor.Name = "PingSound"
-	anchor.Anchored = true
-	anchor.CanCollide = false
-	anchor.CanQuery = false
-	anchor.CanTouch = false
-	anchor.Transparency = 1
-	anchor.Size = Vector3.one
-	anchor.Position = origin
-	anchor.Parent = Workspace
+	-- The ping originates at the pinger's own root, so "very close" means
+	-- "mine". Yours starts at your ears and should not blast them; someone
+	-- else's is a thing happening out in the maze and stays at full volume.
+	local mine = false
+	local listener = listenerPosition()
+	if listener then
+		mine = (origin - listener).Magnitude <= Config.PING_SELF_RADIUS
+	end
 
-	local sound = Instance.new("Sound")
-	sound.SoundId = Config.SOUND_PING
-	sound.Volume = Config.PING_VOLUME
-	sound.PlaybackSpeed = Config.PING_PITCH
-	sound.RollOffMode = Enum.RollOffMode.InverseTapered
-	sound.RollOffMinDistance = Config.PING_ROLLOFF_MIN
-	sound.RollOffMaxDistance = Config.PING_ROLLOFF_MAX
-	sound.Parent = anchor
-	sound:Play()
+	local volume = Config.PING_VOLUME * (if mine then Config.PING_SELF_VOLUME_MULT else 1)
+	local pitch = Config.PING_PITCH * (if mine then Config.PING_SELF_PITCH_MULT else 1)
+
+	local anchor = anchorAt(origin)
+
+	pingLayer(anchor, "PingTransient", volume, pitch)
+	pingLayer(anchor, "PingBody", volume * Config.PING_BODY_VOLUME_MULT,
+		pitch * Config.PING_BODY_PITCH_MULT)
+
+	task.delay(Config.PING_ECHO_DELAY, function()
+		if anchor.Parent then
+			pingLayer(anchor, "PingEcho", volume * Config.PING_ECHO_VOLUME_MULT,
+				pitch * Config.PING_ECHO_PITCH_MULT)
+		end
+	end)
 
 	task.delay(Config.PING_SOUND_LIFETIME, function()
 		anchor:Destroy()
@@ -114,27 +162,30 @@ end
 -- hunter
 --------------------------------------------------------------------------
 
+-- These are transitions, not a stream: the server sends one snapshot per
+-- state change. The breath is the continuous locator; these cues only mark
+-- what the hunter is doing.
 function Audio.onHunterState(state: string, _position: Vector3)
-	if state == "Chase" and sting then
-		sting.PlaybackSpeed = Config.CAUGHT_PITCH
-		sting:Play()
+	if state == "Chase" then
+		oneShot("StingLow", Config.SOUND_HEARTBEAT,
+			Config.HUNTER_STING_VOLUME, Config.HUNTER_STING_PITCH)
+		oneShot("StingSharp", Config.SOUND_PING,
+			Config.HUNTER_STING_SHARP_VOLUME, Config.HUNTER_STING_SHARP_PITCH)
+	elseif state == "Search" then
+		oneShot("Alert", Config.SOUND_HEARTBEAT,
+			Config.HUNTER_ALERT_VOLUME, Config.HUNTER_ALERT_SEARCH_PITCH)
+	elseif state == "Investigate" then
+		oneShot("Alert", Config.SOUND_HEARTBEAT,
+			Config.HUNTER_ALERT_VOLUME, Config.HUNTER_ALERT_PITCH)
 	end
 end
 
 function Audio.playEscape()
-	local sound = localSound("Escape", Config.SOUND_ESCAPE, Config.PING_VOLUME, Config.ESCAPE_PITCH)
-	sound:Play()
-	sound.Ended:Once(function()
-		sound:Destroy()
-	end)
+	oneShot("Escape", Config.SOUND_ESCAPE, Config.PING_VOLUME, Config.ESCAPE_PITCH)
 end
 
 function Audio.playCaught()
-	local sound = localSound("Caught", Config.SOUND_CAUGHT, Config.PING_VOLUME, Config.CAUGHT_PITCH)
-	sound:Play()
-	sound.Ended:Once(function()
-		sound:Destroy()
-	end)
+	oneShot("Caught", Config.SOUND_CAUGHT, Config.PING_VOLUME, Config.CAUGHT_PITCH)
 end
 
 --------------------------------------------------------------------------
@@ -155,7 +206,7 @@ end
 
 function Audio.bind()
 	heartbeat = localSound("Heartbeat", Config.SOUND_HEARTBEAT, Config.HEARTBEAT_VOLUME, Config.HEARTBEAT_PITCH)
-	sting = localSound("Sting", Config.SOUND_CAUGHT, Config.PING_VOLUME, Config.CAUGHT_PITCH)
+	heartbeatDub = localSound("HeartbeatDub", Config.SOUND_HEARTBEAT, Config.HEARTBEAT_DUB_VOLUME, Config.HEARTBEAT_DUB_PITCH)
 
 	-- Occlusion on the replicated breathing. Writing Volume here is a local
 	-- change to a replicated instance: it affects this client only, which is
@@ -186,7 +237,8 @@ function Audio.bind()
 
 	-- Proximity heartbeat: faster the closer it is, and only inside
 	-- HEARTBEAT_RADIUS. It is deliberately not occluded -- it is your pulse,
-	-- not the hunter's.
+	-- not the hunter's. The second, quieter thump is what makes it read as a
+	-- heartbeat instead of a metronome.
 	task.spawn(function()
 		while true do
 			local root = hunterRoot()
@@ -196,8 +248,16 @@ function Audio.bind()
 				local dist = (root.Position - listener).Magnitude
 				if dist <= Config.HEARTBEAT_RADIUS then
 					local t = dist / Config.HEARTBEAT_RADIUS
-					heartbeat.Volume = Config.HEARTBEAT_VOLUME * (1 - t)
+					local loudness = 1 - t
+					heartbeat.Volume = Config.HEARTBEAT_VOLUME * loudness
 					heartbeat:Play()
+					task.delay(Config.HEARTBEAT_DUB_DELAY, function()
+						local dub = heartbeatDub
+						if dub then
+							dub.Volume = Config.HEARTBEAT_DUB_VOLUME * loudness
+							dub:Play()
+						end
+					end)
 					task.wait(Config.HEARTBEAT_FAST
 						+ (Config.HEARTBEAT_SLOW - Config.HEARTBEAT_FAST) * t)
 				else
